@@ -171,8 +171,15 @@ body {
   color: var(--text-muted);
 }
 
+.endpoint-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
 .endpoint-group input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -180,6 +187,12 @@ body {
   color: var(--text);
   background: var(--surface);
   transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btn-compact {
+  padding: 9px 14px;
+  font-size: 0.86rem;
+  white-space: nowrap;
 }
 
 .endpoint-group input:focus {
@@ -252,6 +265,33 @@ body {
   margin: 10px 0 0;
   font-size: 0.83rem;
   color: var(--text-muted);
+}
+
+.conn-status {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+
+.conn-status.is-checking {
+  background: var(--neutral-soft);
+  border-color: var(--neutral-border);
+  color: var(--neutral);
+}
+
+.conn-status.is-ok {
+  background: var(--unripe-soft);
+  border-color: var(--unripe-border);
+  color: var(--unripe);
+}
+
+.conn-status.is-fail {
+  background: var(--ripe-soft);
+  border-color: var(--ripe-border);
+  color: #962015;
 }
 
 /* Main Grid */

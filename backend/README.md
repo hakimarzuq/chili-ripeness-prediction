@@ -1,8 +1,17 @@
 # Backend Integration Guide (Algoritma Prediksi Kematangan Cabe)
 
-Folder ini berisi template server API berbasis **FastAPI** untuk menghubungkan algoritma pengolahan citra / machine learning dengan `frontend/`.
+## Opsi Utama: Jalankan di Google Colab (Ringan untuk Laptop)
 
-## Langkah Integrasi
+Jika tidak ingin menginstal Python dan library pengolahan citra di laptop, gunakan notebook siap pakai di [`../colab/chili_ripeness_api_colab.ipynb`](../colab/chili_ripeness_api_colab.ipynb):
+1. Upload atau buka notebook tersebut di Google Colab.
+2. Edit fungsi `predict_chili_ripeness(image_bytes)` pada Cell 2 dengan algoritma/model buatan tim.
+3. Jalankan Cell 3 untuk mendapatkan URL HTTPS sementara (`https://xxxx.trycloudflare.com/predict`) yang langsung bisa ditempel ke `frontend/index.html`.
+
+---
+
+## Opsi Alternatif: Jalankan Server Lokal
+
+Jika ingin menjalankan backend secara lokal di laptop yang sudah terpasang Python:
 
 1. Buat dan aktifkan virtual environment Python:
    ```bash
@@ -13,13 +22,13 @@ Folder ini berisi template server API berbasis **FastAPI** untuk menghubungkan a
    # Linux/macOS:
    source .venv/bin/activate
    ```
-2. Install dependensi dasar (dan tambahkan library algoritma yang digunakan, mis. `opencv-python`, `numpy`, `scikit-learn`, `tensorflow`, atau `torch`):
+2. Install dependensi:
    ```bash
    pip install -r requirements.txt
    ```
-3. Buka `app_example.py` (atau salin menjadi `app.py`), lalu ubah isi fungsi `predict_chili_ripeness(image_bytes)` dengan logika ekstraksi fitur / model prediksi kematangan cabe yang sudah dibuat.
-4. Jalankan server API secara lokal:
+3. Ubah fungsi `predict_chili_ripeness(image_bytes)` di `app_example.py`.
+4. Jalankan server API lokal:
    ```bash
    uvicorn app_example:app --reload --host 0.0.0.0 --port 8000
    ```
-5. Buka frontend, matikan **Mode Simulasi (Mock)**, dan pastikan URL endpoint mengarah ke `http://localhost:8000/predict`.
+5. Buka frontend, matikan **Mode Simulasi (Mock)**, dan arahkan URL endpoint ke `http://localhost:8000/predict`.

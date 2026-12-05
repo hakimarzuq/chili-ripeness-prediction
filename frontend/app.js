@@ -2,6 +2,8 @@ const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const elements = {
   apiUrlInput: document.getElementById("apiUrlInput"),
+  testConnBtn: document.getElementById("testConnBtn"),
+  connTestStatus: document.getElementById("connTestStatus"),
   mockModeToggle: document.getElementById("mockModeToggle"),
   modeBadge: document.getElementById("modeBadge"),
   modeBadgeText: document.getElementById("modeBadgeText"),
@@ -76,9 +78,62 @@ function hideUploadAlert() {
   elements.uploadAlert.classList.add("hidden");
 }
 
+function normalizePredictEndpoint(rawUrl) {
+  const cleaned = String(rawUrl || "").trim().replace(/\/+$/, "");
+  if (!cleaned) return "";
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.pathname === "" || parsed.pathname === "/") {
+      parsed.pathname = "/predict";
+    } else if (parsed.pathname.endsWith("/health")) {
+      parsed.pathname = parsed.pathname.replace(/\/health$/, "/predict");
+    }
+    return parsed.toString();
+  } catch {
+    return cleaned;
+  }
+}
+
+function buildHealthEndpoint(rawUrl) {
+  const predictUrl = normalizePredictEndpoint(rawUrl);
+  if (!predictUrl) return "";
+  try {
+    const parsed = new URL(predictUrl);
+    parsed.pathname = parsed.pathname.endsWith("/predict")
+      ? parsed.pathname.replace(/\/predict$/, "/health")
+      : "/health";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
+function buildFetchHeaders(url) {
+  if (String(url).toLowerCase().includes("ngrok")) {
+    return { "ngrok-skip-browser-warning": "true" };
+  }
+  return undefined;
+}
+
+function setConnTestStatus(message, statusClass) {
+  if (!message) {
+    elements.connTestStatus.textContent = "";
+    elements.connTestStatus.className = "conn-status hidden";
+    return;
+  }
+  elements.connTestStatus.textContent = message;
+  elements.connTestStatus.className = `conn-status ${statusClass}`;
+}
+
 function updateConnectionUI() {
   const isMock = elements.mockModeToggle.checked;
+  const normalizedUrl = normalizePredictEndpoint(elements.apiUrlInput.value);
   elements.apiUrlInput.disabled = isMock;
+  elements.testConnBtn.disabled = isMock;
+
+  if (isMock) {
+    setConnTestStatus("", "");
+  }
 
   elements.modeBadge.classList.toggle("is-mock", isMock);
   elements.modeBadge.classList.toggle("is-api", !isMock);
@@ -87,8 +142,8 @@ function updateConnectionUI() {
     : "Mode API Backend";
 
   elements.connectionHint.textContent = isMock
-    ? "Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas jika server backend algoritma sudah berjalan."
-    : `Gambar akan dikirim ke ${elements.apiUrlInput.value.trim() || "endpoint API"} melalui POST multipart/form-data (field: image).`;
+    ? "Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas lalu tempel URL Google Colab jika server backend sudah berjalan."
+    : `Gambar akan dikirim ke ${normalizedUrl || "endpoint API"} melalui POST multipart/form-data (field: image).`;
 }
 
 function setResultView(state) {
@@ -213,14 +268,17 @@ async function runMockPrediction(file) {
   };
 }
 
-async function runApiPrediction(file, endpoint) {
+async function runApiPrediction(file, rawEndpoint) {
+  const endpoint = normalizePredictEndpoint(rawEndpoint);
   const formData = new FormData();
   formData.append("image", file);
 
   const start = performance.now();
+  const headers = buildFetchHeaders(endpoint);
   const response = await fetch(endpoint, {
     method: "POST",
     body: formData,
+    ...(headers ? { headers } : {}),
   });
 
   if (!response.ok) {
@@ -315,11 +373,63 @@ function renderPredictionResult(result) {
   setResultView("result");
 }
 
+async function testBackendConnection() {
+  if (elements.mockModeToggle.checked) return;
+
+  const healthUrl = buildHealthEndpoint(elements.apiUrlInput.value);
+  if (!healthUrl || !/^https?:\/\//i.test(healthUrl)) {
+    setConnTestStatus(
+      "Masukkan URL valid yang diawali http:// atau https:// (contoh: https://xxxx.trycloudflare.com/predict).",
+      "is-fail"
+    );
+    return;
+  }
+
+  elements.testConnBtn.disabled = true;
+  setConnTestStatus(`Menguji koneksi ke ${healthUrl}...`, "is-checking");
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const headers = buildFetchHeaders(healthUrl);
+    const response = await fetch(healthUrl, {
+      method: "GET",
+      signal: controller.signal,
+      ...(headers ? { headers } : {}),
+    });
+
+    if (!response.ok) {
+      setConnTestStatus(
+        `Server merespons status ${response.status} pada ${healthUrl}.`,
+        "is-fail"
+      );
+      return;
+    }
+
+    const data = await response.json().catch(() => ({}));
+    const runtimeLabel = data.runtime ? ` (${data.runtime})` : "";
+    setConnTestStatus(
+      `Terhubung${runtimeLabel}! Server siap menerima prediksi.`,
+      "is-ok"
+    );
+  } catch (error) {
+    const reason =
+      error.name === "AbortError"
+        ? "Waktu koneksi habis (timeout)."
+        : "Pastikan Cell 3 di Google Colab sedang berjalan dan URL sudah benar.";
+    setConnTestStatus(`Gagal terhubung ke ${healthUrl}. ${reason}`, "is-fail");
+  } finally {
+    clearTimeout(timeoutId);
+    elements.testConnBtn.disabled = elements.mockModeToggle.checked;
+  }
+}
+
 async function handlePredictClick() {
   if (!selectedFile || isLoading) return;
 
   const isMock = elements.mockModeToggle.checked;
-  const endpoint = elements.apiUrlInput.value.trim();
+  const endpoint = normalizePredictEndpoint(elements.apiUrlInput.value);
 
   if (!isMock && !endpoint) {
     elements.errorMessage.textContent =
@@ -339,7 +449,7 @@ async function handlePredictClick() {
   } catch (error) {
     const isNetworkError = error instanceof TypeError;
     elements.errorMessage.textContent = isNetworkError
-      ? `Tidak dapat terhubung ke server API (${endpoint}).\nPastikan backend algoritma teman sudah berjalan dan mengaktifkan CORS, atau aktifkan Mode Simulasi (Mock) untuk menguji tampilan.`
+      ? `Tidak dapat terhubung ke server API (${endpoint}).\nPastikan backend Google Colab / lokal sudah berjalan dan mengaktifkan CORS, atau aktifkan Mode Simulasi (Mock) untuk menguji tampilan.`
       : error.message;
     elements.resultTiming.textContent = "Prediksi gagal";
     setResultView("error");
@@ -350,7 +460,11 @@ async function handlePredictClick() {
 
 // Event Listeners
 elements.mockModeToggle.addEventListener("change", updateConnectionUI);
-elements.apiUrlInput.addEventListener("input", updateConnectionUI);
+elements.apiUrlInput.addEventListener("input", () => {
+  setConnTestStatus("", "");
+  updateConnectionUI();
+});
+elements.testConnBtn.addEventListener("click", testBackendConnection);
 
 elements.dropzone.addEventListener("click", () => {
   elements.fileInput.click();

@@ -2,15 +2,19 @@
 
 Repository tugas besar pengolahan citra digital untuk memprediksi kematangan buah cabe (**Matang** atau **Tidak Matang**) berdasarkan input gambar.
 
+Backend algoritma dirancang agar ringan di laptop dengan berjalan di **Google Colab** (`colab/chili_ripeness_api_colab.ipynb`), sedangkan frontend berjalan ringan di browser memakai HTML/CSS/JS murni.
+
 ## Struktur Folder
 
 ```text
 chili-ripeness-prediction/
+├── colab/                 # Notebook Google Colab siap pakai (FastAPI + Cloudflare Tunnel)
+│   └── chili_ripeness_api_colab.ipynb
 ├── frontend/              # Antarmuka web sederhana (HTML + CSS + JavaScript)
 │   ├── index.html
 │   ├── style.css
 │   └── app.js
-├── backend/               # Kerangka API server untuk integrasi algoritma prediksi
+├── backend/               # Alternatif kerangka API server jika dijalankan lokal
 │   ├── README.md
 │   ├── requirements.txt
 │   └── app_example.py
@@ -20,26 +24,32 @@ chili-ripeness-prediction/
 
 ---
 
-## Cara Menjalankan Frontend
+## Alur Menjalankan dengan Google Colab (Disarankan)
 
-Frontend dibangun dengan **HTML, CSS, dan JavaScript murni** tanpa perlu instalasi Node.js atau bundler:
+1. **Jalankan Backend di Google Colab (bagian algoritma):**
+   - Buka [`colab/chili_ripeness_api_colab.ipynb`](colab/chili_ripeness_api_colab.ipynb) di [Google Colab](https://colab.research.google.com/) (upload file `.ipynb` atau buka langsung dari GitHub repo).
+   - Jalankan **Cell 1** untuk instalasi dependensi dan `cloudflared` (gratis, tanpa daftar akun/token).
+   - Masukkan algoritma/model kematangan cabe ke fungsi `predict_chili_ripeness()` di **Cell 2**, lalu jalankan.
+   - Jalankan **Cell 3** sampai muncul URL publik seperti `https://xxxx.trycloudflare.com/predict`. Biarkan cell ini tetap berjalan.
 
-1. Buka file `frontend/index.html` langsung di browser, **atau** jalankan server lokal ringan (misal lewat ekstensi **Live Server** di VS Code atau `python -m http.server 5500` dari folder `frontend/`).
-2. Pilih gambar cabe (drag & drop atau klik area upload).
-3. Gunakan **Mode Simulasi (Mock)** jika backend algoritma belum dijalankan, atau matikan mode simulasi dan arahkan ke URL API backend (default: `http://localhost:8000/predict`).
+2. **Buka Frontend di Browser (tanpa install Python/Node):**
+   - Buka `frontend/index.html` langsung di browser (atau lewat Live Server).
+   - Matikan toggle **Mode Simulasi (Mock)**.
+   - Tempel URL dari Colab ke kolom **URL Endpoint API** → klik **Tes Koneksi** untuk memastikan status terhubung.
+   - Unggah foto cabe lalu klik **Prediksi Kematangan**.
+
+*(Jika belum menyalakan Google Colab, aktifkan **Mode Simulasi (Mock)** di frontend untuk menguji tampilan UI.)*
 
 ---
 
 ## Kontrak API Backend (`POST /predict`)
 
-Agar frontend dan algoritma backend dapat langsung terhubung tanpa saling ubah kode, backend diharapkan menyediakan endpoint berikut:
-
-- **URL Default:** `http://localhost:8000/predict`
 - **Method:** `POST`
 - **Content-Type:** `multipart/form-data`
 - **Field Input:** `image` (file gambar `.jpg`, `.jpeg`, `.png`, atau `.webp`)
+- **Health Check:** `GET /health` → mengembalikan `{"status": "ok"}`
 
-### Format Response JSON yang Diharapkan
+### Format Response JSON
 
 ```json
 {
@@ -55,10 +65,7 @@ Agar frontend dan algoritma backend dapat langsung terhubung tanpa saling ubah k
 
 > **Catatan:**
 > - `confidence` boleh dalam skala `0–100` (mis. `94.5`) atau `0–1` (mis. `0.945`); frontend akan menormalisasinya ke persentase otomatis.
-> - `probabilities` dan `processing_time_ms` bersifat opsional.
-> - Pastikan **CORS** diaktifkan di backend agar request dari browser/frontend diizinkan.
-
-Panduan integrasi lengkap untuk backend tersedia di [backend/README.md](backend/README.md).
+> - Pastikan **CORS** aktif di backend (`allow_origins=["*"]`) agar request dari browser diizinkan.
 
 ---
 
@@ -76,7 +83,7 @@ Panduan integrasi lengkap untuk backend tersedia di [backend/README.md](backend/
 3. **Simpan perubahan dan push ke branch tersebut:**
    ```bash
    git add .
-   git commit -m "feat: implement chili ripeness prediction algorithm"
+   git commit -m "feat: implement chili ripeness algorithm in colab notebook"
    git push -u origin feat/algoritma-prediksi
    ```
-4. Buat **Pull Request** ke branch `main` di GitHub agar perubahan bisa digabungkan dengan aman tanpa konflik.
+4. Buat **Pull Request** ke branch `main` di GitHub untuk direview dan di-merge.

@@ -26,14 +26,19 @@
     <section class="card connection-card" aria-label="Pengaturan Koneksi API">
       <div class="connection-row">
         <div class="endpoint-group">
-          <label for="apiUrlInput">URL Endpoint API Algoritma</label>
-          <input
-            type="url"
-            id="apiUrlInput"
-            value="http://localhost:8000/predict"
-            placeholder="http://localhost:8000/predict"
-            autocomplete="off"
-          />
+          <label for="apiUrlInput">URL Endpoint API (Google Colab / Lokal)</label>
+          <div class="endpoint-input-row">
+            <input
+              type="url"
+              id="apiUrlInput"
+              value="http://localhost:8000/predict"
+              placeholder="https://xxxx.trycloudflare.com/predict atau http://localhost:8000/predict"
+              autocomplete="off"
+            />
+            <button type="button" class="btn btn-secondary btn-compact" id="testConnBtn" disabled>
+              Tes Koneksi
+            </button>
+          </div>
         </div>
         <label class="toggle-control" for="mockModeToggle">
           <input type="checkbox" id="mockModeToggle" checked />
@@ -42,8 +47,9 @@
         </label>
       </div>
       <p class="connection-hint" id="connectionHint">
-        Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas jika server backend algoritma sudah berjalan.
+        Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas lalu tempel URL Google Colab jika server backend sudah berjalan.
       </p>
+      <p class="conn-status hidden" id="connTestStatus" role="status"></p>
     </section>
 
     <main class="main-grid">
