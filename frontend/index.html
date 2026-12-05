@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prediksi Kematangan Cabe</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="page-wrapper">
+    <header class="header">
+      <div class="header-text">
+        <span class="eyebrow">Tugas Besar Pengolahan Citra</span>
+        <h1>Prediksi Kematangan Cabe</h1>
+        <p class="subtitle">
+          Unggah foto buah cabe untuk memprediksi status kematangan
+          (<strong>Matang</strong> atau <strong>Tidak Matang</strong>).
+        </p>
+      </div>
+      <div class="mode-badge is-mock" id="modeBadge">
+        <span class="mode-dot" aria-hidden="true"></span>
+        <span id="modeBadgeText">Mode Simulasi (Mock)</span>
+      </div>
+    </header>
+
+    <section class="card connection-card" aria-label="Pengaturan Koneksi API">
+      <div class="connection-row">
+        <div class="endpoint-group">
+          <label for="apiUrlInput">URL Endpoint API Algoritma</label>
+          <input
+            type="url"
+            id="apiUrlInput"
+            value="http://localhost:8000/predict"
+            placeholder="http://localhost:8000/predict"
+            autocomplete="off"
+          />
+        </div>
+        <label class="toggle-control" for="mockModeToggle">
+          <input type="checkbox" id="mockModeToggle" checked />
+          <span class="toggle-slider" aria-hidden="true"></span>
+          <span class="toggle-label">Mode Simulasi (Mock)</span>
+        </label>
+      </div>
+      <p class="connection-hint" id="connectionHint">
+        Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas jika server backend algoritma sudah berjalan.
+      </p>
+    </section>
+
+    <main class="main-grid">
+      <section class="card upload-card" aria-label="Unggah Gambar Cabe">
+        <div class="card-header">
+          <h2>1. Input Gambar Cabe</h2>
+          <span class="card-meta">JPG, PNG, atau WebP (maks. 10 MB)</span>
+        </div>
+
+        <div
+          class="dropzone"
+          id="dropzone"
+          role="button"
+          tabindex="0"
+          aria-label="Klik atau seret gambar cabe ke area ini"
+        >
+          <input
+            type="file"
+            id="fileInput"
+            accept="image/jpeg,image/png,image/webp,image/*"
+            hidden
+          />
+
+          <div class="dropzone-empty" id="dropzoneEmpty">
+            <div class="upload-icon" aria-hidden="true">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+            </div>
+            <p class="dropzone-title">Seret &amp; lepas gambar cabe di sini</p>
+            <p class="dropzone-sub">atau <span class="browse-link">pilih file dari perangkat</span></p>
+          </div>
+
+          <div class="preview-container hidden" id="previewContainer">
+            <img id="previewImage" alt="Pratinjau gambar cabe yang diunggah" />
+            <div class="preview-meta">
+              <span class="file-name" id="fileName">-</span>
+              <span class="file-specs" id="fileSpecs">-</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="alert-box hidden" id="uploadAlert" role="alert"></div>
+
+        <div class="action-row">
+          <button type="button" class="btn btn-primary" id="predictBtn" disabled>
+            <span class="spinner hidden" id="predictSpinner" aria-hidden="true"></span>
+            <span id="predictBtnText">Prediksi Kematangan</span>
+          </button>
+          <button type="button" class="btn btn-secondary" id="resetBtn" disabled>
+            Reset
+          </button>
+        </div>
+      </section>
+
+      <section class="card result-card" aria-label="Hasil Prediksi">
+        <div class="card-header">
+          <h2>2. Hasil Prediksi</h2>
+          <span class="card-meta" id="resultTiming">Menunggu input</span>
+        </div>
+
+        <div class="result-empty" id="resultEmpty">
+          <div class="empty-illustration" aria-hidden="true">🌶️</div>
+          <p class="empty-title">Belum ada hasil prediksi</p>
+          <p class="empty-desc">
+            Unggah gambar buah cabe di panel sebelah kiri lalu tekan tombol
+            <strong>Prediksi Kematangan</strong>.
+          </p>
+        </div>
+
+        <div class="result-error hidden" id="resultError" role="alert">
+          <p class="error-title">Gagal Memproses Prediksi</p>
+          <p class="error-message" id="errorMessage"></p>
+        </div>
+
+        <div class="result-content hidden" id="resultContent">
+          <div class="prediction-banner" id="predictionBanner">
+            <div class="prediction-label-group">
+              <span class="result-caption">Status Kematangan</span>
+              <strong class="prediction-value" id="predictionLabel">-</strong>
+            </div>
+            <span class="status-pill" id="statusPill">-</span>
+          </div>
+
+          <div class="confidence-block">
+            <div class="confidence-header">
+              <span>Tingkat Keyakinan (Confidence)</span>
+              <strong id="confidenceValue">0%</strong>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div class="progress-fill" id="confidenceBar"></div>
+            </div>
+          </div>
+
+          <div class="probabilities-block hidden" id="probabilitiesBlock">
+            <h3>Rincian Probabilitas Kelas</h3>
+            <ul class="probabilities-list" id="probabilitiesList"></ul>
+          </div>
+
+          <p class="result-source" id="resultSource"></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Chili Ripeness Prediction</span>
+      <span>•</span>
+      <span>Kontrak API: <code>POST /predict</code> (field <code>image</code>)</span>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
