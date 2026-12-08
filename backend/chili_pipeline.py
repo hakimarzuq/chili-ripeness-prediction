@@ -9,6 +9,7 @@ Salinan dari Cell 2 notebook colab/chili_ripeness_api_colab.ipynb. Jika paramete
 di salah satu tempat, samakan di tempat lainnya (fitur harus identik dengan saat training).
 """
 import base64
+import random
 
 import cv2
 import numpy as np
@@ -16,8 +17,8 @@ import numpy as np
 # ============================ PARAMETER ============================
 MAX_SIDE = 640            # sisi terpanjang gambar (gambar lebih besar diperkecil)
 BLUR_KSIZE = 5            # Gaussian blur untuk meredam noise sebelum segmentasi
-S_MIN, S_MAX_THR = 70, 150   # batas saturasi minimum (dihitung otomatis dengan Otsu, lalu dibatasi)
-V_MIN = 40                # abaikan piksel yang terlalu gelap
+S_MIN, S_MAX_THR = 40, 150   # batas saturasi minimum (dihitung otomatis dengan Otsu, lalu dibatasi)
+V_MIN = 20                # abaikan piksel yang terlalu gelap (hitam pekat / kotak cutout)
 H_CHILI_MAX = 80          # hue (skala OpenCV 0-180): 0-80 = merah, oranye, kuning, hijau
 H_RED_WRAP_MIN = 165      # hue 165-180 = merah (hue merah "melingkar")
 OPEN_KSIZE = 5            # kernel opening: membuang bintik noise
@@ -32,6 +33,13 @@ FEATURE_NAMES = [
     "mean_s", "std_s", "mean_v", "std_v",
     "mean_L", "mean_a", "mean_b", "std_a",
 ]
+# Fitur yang dipakai model. Fitur simpangan (std_s, std_v, std_a) sengaja DIBUANG: nilainya sangat bergantung pada
+# pantulan cahaya, bayangan, dan banyaknya cabai yang menyatu, sehingga membuat model salah pada foto di luar dataset.
+MODEL_FEATURES = [
+    "frac_merah", "frac_oranye", "frac_kuning", "frac_hijau",
+    "mean_s", "mean_v", "mean_L", "mean_a", "mean_b",
+]
+MODEL_COLS = [FEATURE_NAMES.index(n) for n in MODEL_FEATURES]
 
 
 def resize_max_side(bgr: np.ndarray, max_side: int = MAX_SIDE) -> np.ndarray:
@@ -87,6 +95,17 @@ def color_features(hsv: np.ndarray, lab: np.ndarray, pixel_mask: np.ndarray) -> 
         s.mean(), s.std(), v.mean(), v.std(),
         L.mean(), a.mean(), b.mean(), a.std(),
     ], dtype=np.float32)
+
+
+def augment_color(bgr: np.ndarray, rng: random.Random) -> np.ndarray:
+    """Variasi pencahayaan untuk training: suhu warna (hangat/dingin), gamma (terang/gelap), saturasi."""
+    img = bgr.astype(np.float32) / 255.0
+    t = rng.uniform(-0.2, 0.2)
+    gains = np.array([1.0 - t, rng.uniform(0.92, 1.08), 1.0 + t], dtype=np.float32)   # urutan B, G, R
+    img = np.clip(img * gains, 0.0, 1.0) ** rng.uniform(0.8, 1.25)
+    hsv = cv2.cvtColor((img * 255).astype(np.uint8), cv2.COLOR_BGR2HSV).astype(np.float32)
+    hsv[..., 1] = np.clip(hsv[..., 1] * rng.uniform(0.8, 1.2), 0, 255)
+    return cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
 
 
 def run_pipeline(bgr: np.ndarray) -> dict:

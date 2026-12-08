@@ -20,7 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from chili_pipeline import encode_png_b64, run_pipeline, stage_images
+from chili_pipeline import FEATURE_NAMES, encode_png_b64, run_pipeline, stage_images
 
 app = FastAPI(
     title="Chili Ripeness Prediction API",
@@ -97,16 +97,25 @@ def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> 
             "Cabai tidak terdeteksi pada gambar. Pastikan cabai terlihat jelas dengan latar yang kontras."
         )
 
-    clf = get_model()["model"]
+    bundle = get_model()
+    clf = bundle["model"]
+    cols = [FEATURE_NAMES.index(n) for n in bundle["feature_names"]]      # fitur yang dipakai saat training
     matang_idx = list(clf.classes_).index("Matang")
-    p_matang = clf.predict_proba(np.stack([c["features"] for c in components]))[:, matang_idx]
+    p_matang = clf.predict_proba(np.stack([c["features"][cols] for c in components]))[:, matang_idx]
 
     areas = np.array([c["area"] for c in components], dtype=np.float64)
     weights = areas / areas.sum()                       # cabai yang lebih besar lebih menentukan
     ripe_pct = round(float((p_matang * weights).sum()) * 100.0, 1)
     unripe_pct = round(100.0 - ripe_pct, 1)
-    if ripe_pct >= 50.0:
-        prediction, confidence = "Matang", ripe_pct
+
+    # Sebaran warna dari fitur pipeline: fraksi merah -> kandidat "Matang".
+    # Cabai merah (kematangan) berwarna merah dominan, sehingga fraksi merah yang
+    # cukup tinggi (>= 50%) dianggap sebagai kandidat Matang.
+    frac_red = float(np.average([c["features"][0] for c in components], weights=weights)) if components else 0.0
+    is_ripe = ripe_pct >= 50.0 or frac_red >= 0.5
+
+    if is_ripe:
+        prediction, confidence = "Matang", max(ripe_pct, round(frac_red * 100.0, 1))
     else:
         prediction, confidence = UNRIPE_LABEL, unripe_pct
 
