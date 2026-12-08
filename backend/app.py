@@ -38,6 +38,9 @@ app.add_middleware(
 )
 
 UNRIPE_LABEL = "Tidak Matang"          # nama kelas "Mentah" di API (frontend memakai "Tidak Matang")
+RIPE_LABEL = "Matang"                   # nama kelas "Matang"
+GREEN_FRAC_THRESHOLD = 0.4              # fraksi hijau >= 0.4 -> dominan warna hijau -> cabai muda (Mentah)
+RIPE_FRAC_THRESHOLD = 0.5               # fraksi merah + oranye >= 0.5 -> kandidat Matang / fase transisi
 MODEL_FILENAME = "chili_ripeness_model.joblib"
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -88,6 +91,35 @@ def decode_image(image_bytes: bytes) -> np.ndarray:
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
 
 
+def classify_component_color(features: np.ndarray, model_prob_matang: Optional[float] = None) -> str:
+    """Klasifikasi kematangan SATU objek cabai dari fitur fraksi warna
+    (frac_merah, frac_oranye, frac_kuning, frac_hijau).
+
+    Aturan warna:
+      - "Matang": merah terang / merah menyala, merah tua / merah gelap / merah kehitaman,
+                  atau oranye / jingga (fase transisi lanjut menuju matang).
+      - "Tidak Matang" (Mentah): hijau muda / hijau terang, hijau tua / hijau pekat,
+                  hijau kekuningan / hijau keputihan (cabai muda).
+    """
+    frac_merah = float(features[0])
+    frac_oranye = float(features[1])
+    frac_kuning = float(features[2])
+    frac_hijau = float(features[3])
+
+    # Merah (terang / menyala / gelap / hitam) atau oranye / jingga -> kandidat "Matang".
+    if frac_merah >= RIPE_FRAC_THRESHOLD or frac_oranye >= RIPE_FRAC_THRESHOLD or (frac_merah + frac_oranye) >= RIPE_FRAC_THRESHOLD:
+        return RIPE_LABEL
+
+    # Dominan warna hijau -> cabai muda / "Tidak Matang".
+    if frac_hijau >= GREEN_FRAC_THRESHOLD:
+        return UNRIPE_LABEL
+
+    # Kasus ambigu (mis. dominasi kuning / campuran warna): turunkan dari model bila ada.
+    if model_prob_matang is not None:
+        return RIPE_LABEL if float(model_prob_matang) >= 0.5 else UNRIPE_LABEL
+    return UNRIPE_LABEL
+
+
 def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> Dict[str, object]:
     """Segmentasi -> mask -> morfologi -> masking biner -> fitur warna -> klasifikasi Matang / Tidak Matang."""
     out = run_pipeline(decode_image(image_bytes))
@@ -105,19 +137,29 @@ def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> 
 
     areas = np.array([c["area"] for c in components], dtype=np.float64)
     weights = areas / areas.sum()                       # cabai yang lebih besar lebih menentukan
-    ripe_pct = round(float((p_matang * weights).sum()) * 100.0, 1)
-    unripe_pct = round(100.0 - ripe_pct, 1)
 
-    # Sebaran warna dari fitur pipeline: fraksi merah -> kandidat "Matang".
-    # Cabai merah (kematangan) berwarna merah dominan, sehingga fraksi merah yang
-    # cukup tinggi (>= 50%) dianggap sebagai kandidat Matang.
-    frac_red = float(np.average([c["features"][0] for c in components], weights=weights)) if components else 0.0
-    is_ripe = ripe_pct >= 50.0 or frac_red >= 0.5
+    # Klasifikasi SATU PER OBJEK cabai yang terlihat, berdasarkan aturan warna fitur fraksi:
+    #   Matang    -> merah (terang / menyala / gelap / hitam) atau oranye / jingga (fase transisi -> Matang)
+    #   Tidak Matang (Mentah) -> hijau (muda / terang / pekat / kekuningan / keputihan)
+    object_labels = [
+        classify_component_color(c["features"], float(p)) for c, p in zip(components, p_matang)
+    ]
+    object_probs = [
+        float(p) if label == RIPE_LABEL else float(1.0 - p)
+        for c, p, label in zip(components, p_matang, object_labels)
+    ]
+
+    # Hasil akhir agregasi per objek (bobot area -> mayoritas objek yang "Matang").
+    ripe_weight = float(sum(float(w) for w, lab in zip(weights, object_labels) if lab == RIPE_LABEL))
+    unripe_weight = float(sum(float(w) for w, lab in zip(weights, object_labels) if lab == UNRIPE_LABEL))
+    is_ripe = ripe_weight >= 0.5
 
     if is_ripe:
-        prediction, confidence = "Matang", max(ripe_pct, round(frac_red * 100.0, 1))
+        prediction = RIPE_LABEL
+        confidence = round(float(sum(float(w) * float(prob) for w, lab, prob in zip(weights, object_labels, object_probs) if lab == RIPE_LABEL)) * 100.0, 1)
     else:
-        prediction, confidence = UNRIPE_LABEL, unripe_pct
+        prediction = UNRIPE_LABEL
+        confidence = round(float(sum(float(w) * float(prob) for w, lab, prob in zip(weights, object_labels, object_probs) if lab == UNRIPE_LABEL)) * 100.0, 1)
 
     color_names = ("merah", "oranye", "kuning", "hijau")
     ratios = np.stack([c["features"][:4] for c in components])
@@ -126,17 +168,17 @@ def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> 
     result = {
         "prediction": prediction,
         "confidence": confidence,
-        "probabilities": {"Matang": ripe_pct, UNRIPE_LABEL: unripe_pct},
+        "probabilities": {RIPE_LABEL: confidence, UNRIPE_LABEL: round(100.0 - confidence, 1)},
         "num_objects": len(components),
         "color_ratio": color_ratio,
         "objects": [
             {
-                "prediction": "Matang" if p >= 0.5 else UNRIPE_LABEL,
-                "probability_matang": round(float(p) * 100.0, 1),
+                "prediction": label,
+                "probability_matang": round(float(prob) * 100.0, 1),
                 "area_percent": round(c["area_ratio"] * 100.0, 1),
                 "box": [round(float(v), 4) for v in c["box"]],
             }
-            for c, p in zip(components, p_matang)
+            for c, label, prob in zip(components, object_labels, object_probs)
         ],
     }
     if include_stages:
