@@ -1,0 +1,170 @@
+"""Server FastAPI lokal untuk prediksi kematangan cabai (Matang / Tidak Matang).
+
+Jalankan dari folder backend/:
+    uvicorn app:app --host 0.0.0.0 --port 8000
+
+Model (chili_ripeness_model.joblib) dicari otomatis, lihat find_model_path().
+"""
+
+import os
+import time
+from io import BytesIO
+from pathlib import Path
+from typing import Dict, Optional
+
+import cv2
+import joblib
+import numpy as np
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from chili_pipeline import encode_png_b64, run_pipeline, stage_images
+
+app = FastAPI(
+    title="Chili Ripeness Prediction API",
+    description="Prediksi kematangan cabai (Matang / Tidak Matang) dengan segmentasi, mask, morfologi, dan masking biner.",
+    version="3.0.0",
+)
+
+# Izinkan request dari frontend lokal (file://, localhost, 127.0.0.1, dll.)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+UNRIPE_LABEL = "Tidak Matang"          # nama kelas "Mentah" di API (frontend memakai "Tidak Matang")
+MODEL_FILENAME = "chili_ripeness_model.joblib"
+BASE_DIR = Path(__file__).resolve().parent
+
+_bundle: Optional[dict] = None
+_model_path: Optional[Path] = None
+
+
+def find_model_path() -> Path:
+    """Cari file model otomatis. Urutan: env CHILI_MODEL_PATH, models/, folder backend, folder induknya,
+    lalu file *.joblib terbaru di models/."""
+    env = os.environ.get("CHILI_MODEL_PATH")
+    candidates = [Path(env)] if env else []
+    candidates += [BASE_DIR / "models" / MODEL_FILENAME, BASE_DIR / MODEL_FILENAME,
+                   BASE_DIR.parent / "models" / MODEL_FILENAME]
+    for path in candidates:
+        if path.is_file():
+            return path
+    found = sorted((BASE_DIR / "models").glob("*.joblib"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if found:
+        return found[0]
+    raise RuntimeError(
+        f"File model '{MODEL_FILENAME}' tidak ditemukan. Salin dari Google Drive "
+        f"(MyDrive/chili_ripeness/) ke folder {BASE_DIR / 'models'}, atau set env CHILI_MODEL_PATH."
+    )
+
+
+def get_model() -> dict:
+    """Muat model klasifier sekali saja (lazy)."""
+    global _bundle, _model_path
+    if _bundle is None:
+        _model_path = find_model_path()
+        _bundle = joblib.load(_model_path)
+        trained_with = _bundle.get("sklearn_version")
+        import sklearn
+        if trained_with and trained_with != sklearn.__version__:
+            print(f"PERINGATAN: model dilatih dengan scikit-learn {trained_with}, di sini {sklearn.__version__}. "
+                  f"Jika error/hasil aneh: pip install scikit-learn=={trained_with}")
+        print(f"Model dimuat dari: {_model_path}")
+    return _bundle
+
+
+def decode_image(image_bytes: bytes) -> np.ndarray:
+    try:
+        image = Image.open(BytesIO(image_bytes))
+        image = ImageOps.exif_transpose(image).convert("RGB")
+    except (UnidentifiedImageError, OSError) as exc:
+        raise ValueError("File bukan gambar yang valid.") from exc
+    return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+
+
+def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> Dict[str, object]:
+    """Segmentasi -> mask -> morfologi -> masking biner -> fitur warna -> klasifikasi Matang / Tidak Matang."""
+    out = run_pipeline(decode_image(image_bytes))
+    components = out["components"]
+    if not components:
+        raise ValueError(
+            "Cabai tidak terdeteksi pada gambar. Pastikan cabai terlihat jelas dengan latar yang kontras."
+        )
+
+    clf = get_model()["model"]
+    matang_idx = list(clf.classes_).index("Matang")
+    p_matang = clf.predict_proba(np.stack([c["features"] for c in components]))[:, matang_idx]
+
+    areas = np.array([c["area"] for c in components], dtype=np.float64)
+    weights = areas / areas.sum()                       # cabai yang lebih besar lebih menentukan
+    ripe_pct = round(float((p_matang * weights).sum()) * 100.0, 1)
+    unripe_pct = round(100.0 - ripe_pct, 1)
+    if ripe_pct >= 50.0:
+        prediction, confidence = "Matang", ripe_pct
+    else:
+        prediction, confidence = UNRIPE_LABEL, unripe_pct
+
+    color_names = ("merah", "oranye", "kuning", "hijau")
+    ratios = np.stack([c["features"][:4] for c in components])
+    color_ratio = {n: round(float((ratios[:, i] * weights).sum()) * 100.0, 1) for i, n in enumerate(color_names)}
+
+    result = {
+        "prediction": prediction,
+        "confidence": confidence,
+        "probabilities": {"Matang": ripe_pct, UNRIPE_LABEL: unripe_pct},
+        "num_objects": len(components),
+        "color_ratio": color_ratio,
+        "objects": [
+            {
+                "prediction": "Matang" if p >= 0.5 else UNRIPE_LABEL,
+                "probability_matang": round(float(p) * 100.0, 1),
+                "area_percent": round(c["area_ratio"] * 100.0, 1),
+                "box": [round(float(v), 4) for v in c["box"]],
+            }
+            for c, p in zip(components, p_matang)
+        ],
+    }
+    if include_stages:
+        result["stages"] = {name: encode_png_b64(img) for name, img in stage_images(out).items()}
+    return result
+
+
+try:                                    # muat saat server menyala agar permintaan pertama cepat
+    get_model()
+except RuntimeError as exc:
+    print("PERINGATAN:", exc)
+
+
+@app.get("/health")
+def health_check() -> Dict[str, object]:
+    """Endpoint sederhana untuk memastikan server backend aktif."""
+    return {"status": "ok", "runtime": "local", "model_loaded": _bundle is not None,
+            "model_path": str(_model_path) if _model_path else None}
+
+
+@app.post("/predict")
+async def predict(image: UploadFile = File(...), include_stages: bool = False) -> Dict[str, object]:
+    """Menerima gambar cabai dan mengembalikan hasil prediksi kematangan."""
+    if not image.content_type or not image.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="File harus berupa gambar (JPEG, PNG, atau WebP).")
+
+    contents = await image.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="File gambar kosong.")
+
+    start = time.perf_counter()
+    try:
+        result = await run_in_threadpool(predict_chili_ripeness, contents, include_stages)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    result["processing_time_ms"] = round((time.perf_counter() - start) * 1000)
+    return result
