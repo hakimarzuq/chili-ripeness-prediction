@@ -39,8 +39,12 @@ app.add_middleware(
 
 UNRIPE_LABEL = "Tidak Matang"          # nama kelas "Mentah" di API (frontend memakai "Tidak Matang")
 RIPE_LABEL = "Matang"                   # nama kelas "Matang"
-GREEN_FRAC_THRESHOLD = 0.4              # fraksi hijau >= 0.4 -> dominan warna hijau -> cabai muda (Mentah)
-RIPE_FRAC_THRESHOLD = 0.5               # fraksi merah + oranye >= 0.5 -> kandidat Matang / fase transisi
+GREEN_FRAC_THRESHOLD = 0.4              # fraksi hijau >= 0.4 -> dominan hijau -> cabai muda (Tidak Matang)
+YELLOW_FRAC_THRESHOLD = 0.5             # fraksi kuning >= 0.5 -> masih menguning -> Tidak Matang
+RED_FRAC_THRESHOLD = 0.5                # fraksi merah >= 0.5 -> dominan merah -> cabai matang (Matang)
+ORANGE_FRAC_THRESHOLD = 0.5             # fraksi oranye >= 0.5 -> cabai oranye/setengah matang -> Matang
+# Catatan: dataset training hanya berisi merah pekat untuk kelas Matang, sehingga oranye
+# cerah tidak dikenali model. Aturan warna di atas menutup celah tersebut.
 MODEL_FILENAME = "chili_ripeness_model.joblib"
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -93,38 +97,41 @@ def decode_image(image_bytes: bytes) -> np.ndarray:
 
 def classify_component_color(features: np.ndarray, model_prob_matang: Optional[float] = None) -> tuple:
     """Klasifikasi kematangan SATU objek cabai dari fitur fraksi warna
-    (frac_merah, frac_oranye, frac_kuning, frac_hijau). Sekembali (label, prob).
+    (frac_merah, frac_oranye, frac_kuning, frac_hijau). Mengembalikan (label, prob).
 
-    Aturan warna:
-      - "Matang": merah terang / merah menyala, merah tua / merah gelap / merah kehitaman,
-                  atau oranye / jingga (fase transisi lanjut menuju matang).
-      - "Tidak Matang" (Mentah): hijau muda / hijau terang, hijau tua / hijau pekat,
-                  hijau kekuningan / hijau keputihan (cabai muda).
-
-    Prob dihitung dari sebaran warna (bukan hanya output model) supaya keputusan berbasis
-    warna (mis. oranye -> Matang) diiringi confidence yang sesuai.
+    Aturan warna (selaras dengan tampilan visual cabai):
+      - Dominan MERAH / ORANYE -> "Matang". Dataset hanya berisi merah pekat, sehingga
+        oranye cerah (mis. cabai setengah matang lanjut) tidak dikenali model -> diputuskan aturan.
+      - Dominan KUNING / HIJAU -> "Tidak Matang" (muda / masih menguning).
+      - Campuran warna yang seimbang -> ikuti probabilitas model.
     """
+    # features = [frac_merah, frac_oranye, frac_kuning, frac_hijau, ...]
     frac_merah = float(features[0])
     frac_oranye = float(features[1])
     frac_kuning = float(features[2])
     frac_hijau = float(features[3])
 
-    # Merah (terang / menyala / gelap / hitam) atau oranye / jingga -> kandidat "Matang".
-    is_ripe_color = frac_merah >= RIPE_FRAC_THRESHOLD or frac_oranye >= RIPE_FRAC_THRESHOLD or (frac_merah + frac_oranye) >= RIPE_FRAC_THRESHOLD
-    # Dominan warna hijau -> cabai muda / "Tidak Matang".
-    is_unripe_color = frac_hijau >= GREEN_FRAC_THRESHOLD
+    # Merah / oranye -> matang. Probabilitas dari fraksi warna dominan.
+    if frac_merah >= RED_FRAC_THRESHOLD or frac_oranye >= ORANGE_FRAC_THRESHOLD:
+        prob = max(frac_merah, frac_oranye)
+        if model_prob_matang is not None and frac_merah >= RED_FRAC_THRESHOLD:
+            prob = max(prob, float(model_prob_matang))
+        return RIPE_LABEL, float(prob)
 
-    if is_ripe_color:
-        # Prob kematangan dari sebaran warna merah / oranye (kuat untuk cabai matang / transisi oren).
-        return RIPE_LABEL, float(max(frac_merah, frac_oranye))
-    if is_unripe_color:
-        # Prob kelas "Mentah" (cabai hijau) dari probabilitas model (P(Mentah) = 1 - P(Matang)).
-        prob_unripe = float(1.0 - float(model_prob_matang)) if model_prob_matang is not None else float(frac_hijau)
+    # Hijau / kuning -> belum matang (muda / transisi menguning).
+    if frac_hijau >= GREEN_FRAC_THRESHOLD or frac_kuning >= YELLOW_FRAC_THRESHOLD:
+        prob_unripe = max(frac_hijau, frac_kuning)
+        if model_prob_matang is not None:
+            prob_unripe = max(prob_unripe, float(1.0 - float(model_prob_matang)))
         return UNRIPE_LABEL, float(prob_unripe)
 
-    # Kasus ambigu (mis. dominasi kuning / campuran warna): turunkan dari model bila ada.
-    prob = float(model_prob_matang) if model_prob_matang is not None else 0.5
-    return (RIPE_LABEL if prob >= 0.5 else UNRIPE_LABEL), float(prob)
+    # Campuran seimbang: percayakan ke model.
+    if model_prob_matang is None:
+        return UNRIPE_LABEL, 0.5
+    prob = float(model_prob_matang)
+    if prob >= 0.5:
+        return RIPE_LABEL, prob
+    return UNRIPE_LABEL, float(1.0 - prob)
 
 
 def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> Dict[str, object]:
@@ -146,8 +153,7 @@ def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> 
     weights = areas / areas.sum()                       # cabai yang lebih besar lebih menentukan
 
     # Klasifikasi SATU PER OBJEK cabai yang terlihat, berdasarkan aturan warna fitur fraksi:
-    #   Matang    -> merah (terang / menyala / gelap / hitam) atau oranye / jingga (fase transisi -> Matang)
-    #   Tidak Matang (Mentah) -> hijau (muda / terang / pekat / kekuningan / keputihan)
+    #   Matang -> dominan merah; Tidak Matang (Mentah) -> dominan hijau; warna lain ikuti model.
     object_labels = []
     object_probs = []
     for c, p in zip(components, p_matang):
@@ -156,8 +162,8 @@ def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> 
         object_probs.append(float(prob))
 
     # Hasil akhir agregasi per objek (bobot area -> mayoritas objek yang "Matang").
+    # Logika ini harus sama dengan classify_component_color() di Cell 5 notebook Colab.
     ripe_weight = float(sum(float(w) for w, lab in zip(weights, object_labels) if lab == RIPE_LABEL))
-    unripe_weight = float(sum(float(w) for w, lab in zip(weights, object_labels) if lab == UNRIPE_LABEL))
     is_ripe = ripe_weight >= 0.5
 
     if is_ripe:
@@ -174,17 +180,21 @@ def predict_chili_ripeness(image_bytes: bytes, include_stages: bool = False) -> 
     result = {
         "prediction": prediction,
         "confidence": confidence,
-        "probabilities": {RIPE_LABEL: confidence, UNRIPE_LABEL: round(100.0 - confidence, 1)},
+        "probabilities": {
+            prediction: confidence,
+            (UNRIPE_LABEL if prediction == RIPE_LABEL else RIPE_LABEL): round(100.0 - confidence, 1),
+        },
         "num_objects": len(components),
         "color_ratio": color_ratio,
         "objects": [
             {
                 "prediction": label,
-                "probability_matang": round(float(prob) * 100.0, 1),
+                "probability_matang": round(float(p) * 100.0, 1),      # P(Matang) dari model
+                "confidence": round(float(prob) * 100.0, 1),           # keyakinan label objek
                 "area_percent": round(c["area_ratio"] * 100.0, 1),
                 "box": [round(float(v), 4) for v in c["box"]],
             }
-            for c, label, prob in zip(components, object_labels, object_probs)
+            for c, p, label, prob in zip(components, p_matang, object_labels, object_probs)
         ],
     }
     if include_stages:

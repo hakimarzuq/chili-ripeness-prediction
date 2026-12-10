@@ -5,7 +5,11 @@ pillow>=10.0.0
 numpy>=1.26.0
 opencv-python-headless>=4.9.0
 joblib>=1.3.0
+pyyaml>=6.0
 
-# Versi scikit-learn HARUS sama dengan yang dipakai saat training di Colab.
-# Setelah training, Cell 3 mencetak versinya. Ganti baris ini, contoh: scikit-learn==1.6.1
-scikit-learn>=1.4.0
+# Model di backend/models/ dilatih dengan scikit-learn 1.6.1.
+# Di Python 3.10-3.13 gunakan versi yang sama agar tidak ada InconsistentVersionWarning.
+# Di Python 3.14 belum ada wheel 1.6.1, jadi gunakan scikit-learn terbaru
+# (model tetap termuat; muncul peringatan versi dan hasil uji masih benar).
+scikit-learn==1.6.1; python_version < "3.14"
+scikit-learn>=1.9; python_version >= "3.14"

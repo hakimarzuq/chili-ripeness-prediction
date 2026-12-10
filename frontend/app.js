@@ -142,7 +142,7 @@ function updateConnectionUI() {
     : "Mode API Backend";
 
   elements.connectionHint.textContent = isMock
-    ? "Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas lalu tempel URL Google Colab jika server backend sudah berjalan."
+    ? "Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas lalu isi URL backend lokal (http://localhost:8000/predict) atau URL Colab."
     : `Gambar akan dikirim ke ${normalizedUrl || "endpoint API"} melalui POST multipart/form-data (field: image).`;
 }
 
@@ -379,7 +379,7 @@ async function testBackendConnection() {
   const healthUrl = buildHealthEndpoint(elements.apiUrlInput.value);
   if (!healthUrl || !/^https?:\/\//i.test(healthUrl)) {
     setConnTestStatus(
-      "Masukkan URL valid yang diawali http:// atau https:// (contoh: https://xxxx.trycloudflare.com/predict).",
+      "Masukkan URL valid yang diawali http:// atau https:// (contoh: http://localhost:8000/predict atau https://xxxx.trycloudflare.com/predict).",
       "is-fail"
     );
     return;
@@ -417,7 +417,7 @@ async function testBackendConnection() {
     const reason =
       error.name === "AbortError"
         ? "Waktu koneksi habis (timeout)."
-        : "Pastikan Cell 3 di Google Colab sedang berjalan dan URL sudah benar.";
+        : "Pastikan backend lokal sudah berjalan (uvicorn) atau Cell 7 di Google Colab sedang berjalan, dan URL sudah benar.";
     setConnTestStatus(`Gagal terhubung ke ${healthUrl}. ${reason}`, "is-fail");
   } finally {
     clearTimeout(timeoutId);
@@ -449,7 +449,7 @@ async function handlePredictClick() {
   } catch (error) {
     const isNetworkError = error instanceof TypeError;
     elements.errorMessage.textContent = isNetworkError
-      ? `Tidak dapat terhubung ke server API (${endpoint}).\nPastikan backend Google Colab / lokal sudah berjalan dan mengaktifkan CORS, atau aktifkan Mode Simulasi (Mock) untuk menguji tampilan.`
+      ? `Tidak dapat terhubung ke server API (${endpoint}).\nPastikan backend lokal / Google Colab sudah berjalan dan mengaktifkan CORS, atau aktifkan Mode Simulasi (Mock) untuk menguji tampilan.`
       : error.message;
     elements.resultTiming.textContent = "Prediksi gagal";
     setResultView("error");

@@ -26,7 +26,7 @@
     <section class="card connection-card" aria-label="Pengaturan Koneksi API">
       <div class="connection-row">
         <div class="endpoint-group">
-          <label for="apiUrlInput">URL Endpoint API (Google Colab / Lokal)</label>
+          <label for="apiUrlInput">URL Endpoint API (Lokal / Google Colab)</label>
           <div class="endpoint-input-row">
             <input
               type="url"
@@ -47,7 +47,7 @@
         </label>
       </div>
       <p class="connection-hint" id="connectionHint">
-        Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas lalu tempel URL Google Colab jika server backend sudah berjalan.
+        Mode simulasi aktif untuk uji coba UI tanpa server. Matikan toggle di atas lalu isi URL backend lokal (http://localhost:8000/predict) atau URL Colab.
       </p>
       <p class="conn-status hidden" id="connTestStatus" role="status"></p>
     </section>

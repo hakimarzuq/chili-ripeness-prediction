@@ -24,10 +24,14 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+.ipynb_checkpoints/
+
+# Bobot YOLO lama (tidak dipakai backend saat ini)
+*.pt
+*.pth
 
 # Uncomment jika dataset atau file model terlalu besar (>100MB) untuk GitHub
 # dataset/
+# data/
 # *.h5
-# *.pt
-# *.pth
 # *.pkl
